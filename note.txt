@@ -1,0 +1,19 @@
+On "limits" — I found something concrete
+
+  Thinking about where min_peak_height sensitivity gets extreme, one case stood out as a genuine edge case (possibly worth flagging as a real issue, not just a test):
+
+  min_peak_height smaller than min_intensity_threshold. Take an all-zero/near-zero track: baseline_ falls back to LOW = min_intensity_threshold. The final line is:
+  min_peak_height = max(min_peak_height, max_intensity * min_peak_ratio) - _baseline_
+  If a user sets min_peak_height below min_intensity_threshold (plausible — someone chasing very small peaks lowers min_peak_height without touching min_intensity_threshold), and max_intensity * min_peak_ratio
+  is also small, this can go zero or negative. A negative min_peak_height downstream in stats_detect_elution_peaks/find_peaks would mean every point trivially clears the height filter — silently defeating the
+  purpose of the parameter. Worth a test either way, but it's also worth deciding: should audit_mass_track clamp this at some floor, or is a negative value actually harmless further downstream (I'd need to
+  check how find_peaks(height=...) behaves with a negative threshold)?
+
+  Other magnitude limits I'd want re-derived tests for:
+  - Boundary at exactly max_intensity == HIGH — confirms the strict > means no rescale right at the ceiling.
+  - Intensities many orders above HIGH (e.g. 1e10, 1e15, not just 2e8) — makes sure the max_intensity = HIGH fix generalizes and nothing loses precision at extreme scaling_factor, rather than us having verified
+    the fix at only one magnitude.
+
+  Want me to go ahead and write these as re-derived tests (rescale boundary, extreme-magnitude rescale, the three smoothing/detrend branch boundaries swept via min_peak_height, and the negative/zero
+  min_peak_height case)? And separately — do you want me to check find_peaks's behavior with a negative height argument, in case the negative-min_peak_height case is an actual bug rather than just a test?
+

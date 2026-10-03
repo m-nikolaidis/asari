@@ -150,47 +150,53 @@ def stats_detect_elution_peaks(job):
     
     # # get ROIs by separation/filtering with noise_level, allowing 2 gap
     __selected_scans__ = list_scans[list_intensity > noise_level]
-    if __selected_scans__.any():
-        ROIs = []
-        tmp = [__selected_scans__[0]]
-        for ii in __selected_scans__[1:]:
-            if ii - tmp[-1] < 3:
-                tmp += range(tmp[-1]+1, ii+1)
-            else:
-                ROIs.append(tmp)
-                tmp = [ii]
+    # No scans to check if they are below noise levels, return empty
+    if not __selected_scans__.any():
+        return list_peaks
 
-        ROIs.append(tmp)
-        ROIs = [r for r in ROIs if len(r) >= min_fwhm + 2]
-        if ROIs:
-            for R in ROIs:
-                if len(R) < 3 * min_fwhm:       # extend if too short - help narrow peaks
-                    R = extend_ROI(R, number_of_scans)
-                list_intensity_roi = list_intensity[R]
-                peaks = detect_evaluate_peaks_on_roi( 
-                            list_intensity_roi, R, 
-                            min_peak_height, min_peak_ratio, min_fwhm, min_prominence_threshold, wlen,
-                            snr, peakshape, min_prominence_ratio, noise_level
-                    )
-                list_json_peaks += peaks
+    ROIs = []
+    tmp = [__selected_scans__[0]]
+    for ii in __selected_scans__[1:]:
+        if ii - tmp[-1] < 3:
+            tmp += range(tmp[-1]+1, ii+1)
+        else:
+            ROIs.append(tmp)
+            tmp = [ii]
 
-            # evaluate and format peaks
-            list_cSelectivity, set_peak_datapoints = __peaks_cSelectivity_stats_(list_intensity, list_json_peaks)
-            noise_data_points = [x for x in list_scans if x not in set_peak_datapoints]
-            for ii in range(len(list_json_peaks)):
-                list_json_peaks[ii]['cSelectivity'] = list_cSelectivity[ii]
+    ROIs.append(tmp)
+    ROIs = [r for r in ROIs if len(r) >= min_fwhm + 2]
+    # Empty ROI list, return empty candidate peaks
+    if not ROIs:
+        return list_peaks
 
-            for peak in list_json_peaks:
-                peak['parent_masstrack_id'] = mass_track['id_number']
-                peak['mz'] = mass_track['mz']
-                peak['height'] = scaling_factor * peak['height'] + _baseline_
-                __height = min(peak['height'], 1e100)        # cap upper limit and avoid INF 
-                peak['snr'] = int(__height/compute_noise_by_flanks(
-                                    peak, mass_track['intensity'], noise_data_points, 
-                                    min_intensity_threshold, noise_level)) 
-                if peak['snr'] >= snr:
-                    peak['height'] = int(peak['height'])
-                    list_peaks.append(peak)
+    for R in ROIs:
+        if len(R) < 3 * min_fwhm:       # extend if too short - help narrow peaks
+            R = extend_ROI(R, number_of_scans)
+        list_intensity_roi = list_intensity[R]
+        peaks = detect_evaluate_peaks_on_roi( 
+                    list_intensity_roi, R, 
+                    min_peak_height, min_peak_ratio, min_fwhm, min_prominence_threshold, wlen,
+                    snr, peakshape, min_prominence_ratio, noise_level
+            )
+        list_json_peaks += peaks
+
+    # evaluate and format peaks
+    list_cSelectivity, set_peak_datapoints = __peaks_cSelectivity_stats_(list_intensity, list_json_peaks)
+    noise_data_points = [x for x in list_scans if x not in set_peak_datapoints]
+    for ii in range(len(list_json_peaks)):
+        list_json_peaks[ii]['cSelectivity'] = list_cSelectivity[ii]
+
+    for peak in list_json_peaks:
+        peak['parent_masstrack_id'] = mass_track['id_number']
+        peak['mz'] = mass_track['mz']
+        peak['height'] = scaling_factor * peak['height'] + _baseline_
+        __height = min(peak['height'], 1e100)        # cap upper limit and avoid INF 
+        peak['snr'] = int(__height/compute_noise_by_flanks(
+                            peak, mass_track['intensity'], noise_data_points, 
+                            min_intensity_threshold, noise_level)) 
+        if peak['snr'] >= snr:
+            peak['height'] = int(peak['height'])
+            list_peaks.append(peak)
     return list_peaks
 
 def compute_noise_by_flanks(peak, 
@@ -312,9 +318,11 @@ def audit_mass_track(list_intensity,
         
     median_intensity = np.median(list_intensity)
     if median_intensity > LOW: 
-        LL = list_intensity[list_intensity > LOW]
-        if len(LL) > len(list_intensity) * 0.5 and median_intensity > 10 * min_peak_height:
+        n_above_low = len(list_intensity[list_intensity > LOW])
+        if n_above_low > len(list_intensity) * 0.5 and median_intensity > 10 * min_peak_height:
             list_intensity = detrend(list_intensity)        # detrend
+            # This might introduce negative values to intensities outside the peak
+            # TODO: Should we introduce list_intensity[list_intensity < 0] = 0?
         bottom_x_perc = list_intensity[list_intensity < LOW + np.quantile(list_intensity, 0.25)]
         _baseline_, noise_level = bottom_x_perc.mean(), bottom_x_perc.std()
         
